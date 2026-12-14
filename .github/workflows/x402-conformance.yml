@@ -1,0 +1,90 @@
+# Spike for x402-conformance XC-209 (P2, G-a, G-b). Calls the suite's reusable workflow at @v1 on the demo server with
+# an empty consent, so nothing is listed anywhere. Then records what that call signed (P2), whether this repository's
+# own job token can list and download an artifact of a run in another public repository (G-b), and whether the
+# repository search finds this repository by its topic (G-a). No secret is read; the token is the job's own.
+name: x402-conformance
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  conformance:
+    uses: atsp-protocol/x402-conformance/.github/workflows/conformance.yml@v1
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    with:
+      row: atsp-protocol--x402-conformance-demo
+      consent: ""
+      path: server
+      type: server
+      runtime: python
+      start: python3 server.py
+      port: "4020"
+  record:
+    needs: conformance
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: x402-conformance-run
+          path: run
+      - name: Record P2, G-b and G-a
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CALLER_COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -u
+          v1=$(git ls-remote https://github.com/atsp-protocol/x402-conformance 'refs/tags/v1^{}' | cut -f1)
+          gh attestation verify run/run.json --repo "$GITHUB_REPOSITORY" --format json > att.json 2> att.err || echo '[]' > att.json
+          other=atsp-protocol/x402-conformance
+          ls_code=$(curl -s -o list.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$other/actions/workflows/e2e-listing.yml/runs?status=success&per_page=1")
+          rid=$(python3 -c "import json;d=json.load(open('list.json'));print(d['workflow_runs'][0]['id'] if d.get('workflow_runs') else '')" 2>/dev/null || true)
+          arts_code=none; aid=""
+          if [ -n "$rid" ]; then
+            arts_code=$(curl -s -o arts.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$other/actions/runs/$rid/artifacts")
+            aid=$(python3 -c "import json;a=[x for x in json.load(open('arts.json')).get('artifacts',[]) if not x.get('expired')];print(a[0]['id'] if a else '')" 2>/dev/null || true)
+          fi
+          dl_code=none
+          if [ -n "$aid" ]; then
+            dl_code=$(curl -s -o art.zip -w '%{http_code}' -L -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$other/actions/artifacts/$aid/zip")
+          fi
+          s_code=$(curl -s -o search.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/search/repositories?q=topic:x402-conformance")
+          V1="$v1" RID="$rid" AID="$aid" LS="$ls_code" AC="$arts_code" DL="$dl_code" SC="$s_code" python3 - <<'PY'
+          import json, os
+          run = json.load(open("run/run.json"))
+          att = json.load(open("att.json"))
+          cert = att[0].get("verificationResult", {}).get("signature", {}).get("certificate", {}) if att else {}
+          try:
+              srch = json.load(open("search.json"))
+          except Exception:
+              srch = {}
+          out = {
+              "v1_call": {"v1_commit": os.environ["V1"], "job_workflow_sha": (run.get("suite") or {}).get("commit"),
+                          "signer_digest": cert.get("buildSignerDigest"), "signer_uri": cert.get("buildSignerURI"),
+                          "caller_commit": os.environ["CALLER_COMMIT"], "run_url": os.environ["RUN_URL"],
+                          "attestation_verified": bool(att)},
+              "job_token": {"token": "github.token", "other_repo": "atsp-protocol/x402-conformance",
+                            "list_status": os.environ["LS"], "artifacts_status": os.environ["AC"],
+                            "run_id": os.environ["RID"], "artifact_id": os.environ["AID"],
+                            "download_status": os.environ["DL"]},
+              "topic_search": {"status": os.environ["SC"], "total": srch.get("total_count"),
+                               "found_this_repo": any(i.get("full_name") == os.environ["GITHUB_REPOSITORY"]
+                                                      for i in srch.get("items", []))},
+          }
+          json.dump(out, open("spike.json", "w"), indent=1)
+          print(json.dumps(out, indent=1))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spike-results
+          path: spike.json
+          retention-days: 30
