@@ -1,0 +1,23 @@
+# Demo caller for x402-conformance (XC-219), the failing case: the same call as x402-conformance-tag.yml on a server
+# whose paid route serves without payment (server-serves-unpaid). It shows what a project sees when a check fails.
+# Started by hand only. This repository is the suite's own demo and is never listed: no row is asked for it.
+name: x402-conformance-fault
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  conformance:
+    uses: atsp-protocol/x402-conformance/.github/workflows/conformance.yml@v1.7.1
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    with:
+      row: atsp-protocol--x402-conformance-demo
+      consent: listing,data_license,testnet_only,badge
+      path: server-serves-unpaid
+      type: server
+      runtime: python
+      start: python3 server.py
+      port: "4020"
