@@ -1,0 +1,24 @@
+# Demo caller for x402-conformance (XC-219): the same call as x402-conformance.yml, at the release tag in place of
+# the moving tag v1. This repository is the suite's own demo and is never listed: no row is asked for it.
+name: x402-conformance-tag
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  conformance:
+    uses: atsp-protocol/x402-conformance/.github/workflows/conformance.yml@v1.7.1
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    with:
+      row: atsp-protocol--x402-conformance-demo
+      consent: listing,data_license,testnet_only,badge
+      path: server
+      type: server
+      runtime: python
+      start: python3 server.py
+      port: "4020"

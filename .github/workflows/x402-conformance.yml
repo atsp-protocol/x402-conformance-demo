@@ -1,5 +1,6 @@
-# Spike for x402-conformance XC-209 (P2, G-a, G-b). Calls the suite's reusable workflow at @v1 on the demo server with
-# an empty consent, so nothing is listed anywhere. Then records what that call signed (P2), whether this repository's
+# Demo caller for x402-conformance (XC-209, XC-219). Calls the suite's reusable workflow at @v1 on the demo server with
+# the four consent words, as a project would. This repository is the suite's own demo and is never listed: no row is
+# asked for it. Then records what that call signed (P2), whether this repository's
 # own job token can list and download an artifact of a run in another public repository (G-b), and whether the
 # repository search finds this repository by its topic (G-a). No secret is read; the token is the job's own.
 name: x402-conformance
@@ -18,7 +19,7 @@ jobs:
       attestations: write
     with:
       row: atsp-protocol--x402-conformance-demo
-      consent: ""
+      consent: listing,data_license,testnet_only,badge
       path: server
       type: server
       runtime: python
