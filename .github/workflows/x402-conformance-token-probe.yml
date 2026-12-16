@@ -1,0 +1,88 @@
+# One question, asked from outside the suite's repository (XC-219): can a job's own token (secrets.GITHUB_TOKEN, the
+# only token a job has unless a secret is added) read a run of ANOTHER public repository: download its artifact, read
+# its attestation, verify it? The suite's listing workflow does exactly that with a project's run. The second job is
+# the control: the same commands on a run of this repository, with read permission on its own actions and attestations.
+# Started by hand only. It reads; it writes nothing, runs nothing it downloads, and fails no step: each command's exit
+# code is printed and put in the job summary.
+name: x402-conformance-token-probe
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: The other repository (owner/name) whose run is fetched
+        required: true
+        default: atsp-protocol/x402-conformance
+      run:
+        description: A run id in that repository that has an artifact x402-conformance-run
+        required: true
+      digest:
+        description: sha256 of that run's run.json (hex), for the attestation read
+        required: true
+      own_run:
+        description: A run id of this repository that has an artifact x402-conformance-run (the control)
+        required: true
+permissions:
+  contents: read
+jobs:
+  other-repository:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ inputs.repo }}
+      RUN: ${{ inputs.run }}
+      DIGEST: ${{ inputs.digest }}
+    steps:
+      - name: The same three reads, on another repository's run
+        run: |
+          set +e
+          case "$REPO" in *[!A-Za-z0-9._/-]*|"") echo "bad repo"; exit 2;; esac
+          case "$RUN" in *[!0-9]*|"") echo "bad run"; exit 2;; esac
+          case "$DIGEST" in *[!0-9a-f]*|"") echo "bad digest"; exit 2;; esac
+          gh --version | head -1
+          gh run download "$RUN" -R "$REPO" -n x402-conformance-run -D other; d=$?
+          echo "download rc=$d"; ls -l other 2>/dev/null
+          gh api "repos/$REPO/attestations/sha256:$DIGEST" --jq '.attestations | length'; a=$?
+          echo "attestation read rc=$a"
+          v=skipped
+          if [ -f other/run.json ]; then
+            gh attestation verify other/run.json --repo "$REPO" \
+              --signer-workflow atsp-protocol/x402-conformance/.github/workflows/conformance.yml >/dev/null; v=$?
+          fi
+          echo "attestation verify rc=$v"
+          {
+            echo "### Another repository's run ($REPO, run $RUN), with this job's own token"
+            echo "- gh run download: rc $d"
+            echo "- attestation read through the API: rc $a"
+            echo "- gh attestation verify on the downloaded file: rc $v"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+  own-repository:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      OWN_RUN: ${{ inputs.own_run }}
+    steps:
+      - name: The control, on a run of this repository
+        run: |
+          set +e
+          case "$OWN_RUN" in *[!0-9]*|"") echo "bad run"; exit 2;; esac
+          gh run download "$OWN_RUN" -R "$GITHUB_REPOSITORY" -n x402-conformance-run -D own; d=$?
+          echo "download rc=$d"; ls -l own 2>/dev/null
+          v=skipped
+          if [ -f own/run.json ]; then
+            gh attestation verify own/run.json --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow atsp-protocol/x402-conformance/.github/workflows/conformance.yml >/dev/null; v=$?
+          fi
+          echo "attestation verify rc=$v"
+          {
+            echo "### This repository's run ($OWN_RUN), the control"
+            echo "- gh run download: rc $d"
+            echo "- gh attestation verify on the downloaded file: rc $v"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
