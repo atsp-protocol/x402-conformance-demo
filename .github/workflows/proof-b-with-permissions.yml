@@ -1,0 +1,22 @@
+# PROOF FILE, not an example to copy. PROOF-A with the permissions block the called workflow needs, nothing else.
+# EXPECTED: green. This repository is the suite's own demo and is never listed.
+name: PROOF-B-with-permissions-expected-green
+on:
+  workflow_dispatch:
+jobs:
+  x402:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: atsp-protocol/x402-conformance/.github/workflows/conformance.yml@v1
+    with:
+      row: proof-never-listed
+      consent: listing,data_license,testnet_only,badge
+      path: server
+      type: server
+      runtime: python
+      start: python3 server.py
+      port: "4020"
+      route: /paid
+      mode: container
